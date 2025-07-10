@@ -135,3 +135,45 @@ CREATE TABLE poi_tag (
 
 - `user_embedding`: 사용자별 벡터 기반 취향 임베딩 저장
 - `poi_user_content_embedding`: 사용자 콘텐츠 단위 임베딩 저장 (선택)
+
+# 📘 테이블 간 관계 및 연관성 정리
+
+## ✅ 테이블 관계 요약
+
+| 테이블            | 관계 대상 테이블           | 관계 설명                | 관계 유형 |
+|------------------|----------------------------|---------------------------|-----------|
+| `user`           | `itinerary`                | 사용자 1명 → 일정 여러 개 | 1:N       |
+| `itinerary`      | `itinerary_day`            | 일정 1개 → 여러 하루 일정 | 1:N       |
+| `itinerary_day`  | `itinerary_poi`            | 하루 일정 1개 → 여러 POI 방문 | 1:N   |
+| `poi`            | `itinerary_poi`            | POI 1개 → 여러 방문기록    | 1:N       |
+| `poi`            | `poi_user_content`         | POI 1개 → 사용자 콘텐츠 여러 개 | 1:N |
+| `user`           | `poi_user_content`         | 사용자 1명 → 여러 콘텐츠   | 1:N       |
+| `poi`            | `poi_embedding`            | POI 1개 ↔ 임베딩 1개       | 1:1       |
+| `poi`            | `poi_tag`                  | POI 1개 → 여러 태그        | 1:N       |
+| `poi_user_content` | `itinerary` / `itinerary_day` | 콘텐츠가 일정과 연동될 경우 연결 | (Optional) |
+
+---
+
+## 🧭 ERD 구조 (ASCII 다이어그램)
+
+```
+"user"
+  ├──< "itinerary"
+  │       ├──< "itinerary_day"
+  │       │       ├──< "itinerary_poi"
+  │       │       │       └──> "poi"
+  │       └──< "poi_user_content"
+  │
+  └──< "poi_user_content" ─────┐
+                               └──> "poi"
+                                     ├── "poi_embedding"
+                                     └── "poi_tag"
+```
+
+---
+
+## 🔍 관계 요약 키워드
+
+- `1:N`: 한 개의 상위 테이블 항목이 여러 하위 테이블 항목을 가짐
+- `1:1`: 한 개의 항목과 하나의 대응 데이터가 있음
+- Optional FK: `poi_user_content`는 일정과 연결될 수도, 안 될 수도 있음
