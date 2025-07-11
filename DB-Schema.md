@@ -152,52 +152,236 @@ itinerary (여행 일정)
 ---
 
 ## ✅ 4. 장소 정보 (`poi`)
+
+---
+
+## 🛠️ 테이블 정의
+
 ```sql
 CREATE TABLE poi (
     id SERIAL PRIMARY KEY,
-    name TEXT NOT NULL,
-    category TEXT,
-    location GEOMETRY(Point, 4326),
-    region TEXT,
-    description TEXT,
-    image_url TEXT[],
+    name TEXT NOT NULL,                              -- 장소 이름 (예: Golden Gate Bridge)
+    category TEXT,                                    -- 분류 (예: 다리, 랜드마크)
+    location GEOMETRY(Point, 4326),                   -- 위도/경도 (PostGIS)
+    region TEXT,                                      -- 지역명 (예: San Francisco)
+    summary TEXT,                                     -- 사용자 콘텐츠 기반 AI 요약
+    representative_image_urls TEXT[],                 -- 대표 이미지 배열
+    tag_keywords TEXT[],                              -- 자동 추출된 주요 키워드 태그
+    total_story_count INTEGER DEFAULT 0,              -- 사용자 후기 수
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP    -- 생성 시각
+);
+```
+
+---
+
+## ✅ 주요 필드 설명
+
+| 필드명 | 설명 |
+|--------|------|
+| `representative_image_urls` | 대표 이미지 여러 장을 배열 형태로 저장 (썸네일 갤러리용) |
+| `total_story_count` | 사용자 후기(댓글 포함) 총 수 |
+| `summary` | 사용자 콘텐츠 기반 요약 텍스트 (예: GPT, TextRank 활용) |
+| `tag_keywords` | 태그 버튼으로 노출될 키워드 목록 (예: '주차 편함', '경치 좋음') |
+
+---
+
+## 📌 UI 요소 연동
+
+| UI 요소 | 연동되는 DB 필드 |
+|---------|------------------|
+| 장소 대표 사진 모음 | `representative_image_urls` |
+| AI 기반 장소 설명 | `summary` |
+| 인기 키워드/태그 | `tag_keywords` |
+| 이야기 수/후기 수 | `total_story_count` |
+
+---
+
+## 🧠 활용 시나리오
+
+- `poi_user_content` 테이블에서 아래 정보를 자동 추출하여 `poi` 테이블에 반영:
+  - 가장 많이 업로드된 사진 → 대표 이미지
+  - 후기 내용 기반 GPT/TextRank 요약 → summary
+  - 댓글 내용 기반 키워드 추출 → tag_keywords
+- `total_story_count`는 댓글 수를 정기적으로 집계하여 업데이트
+
+---
+
+## 📥 예시 데이터
+
+```sql
+INSERT INTO poi (
+    name, category, location, region,
+    summary, representative_image_urls, tag_keywords, total_story_count
+)
+VALUES (
+    'Golden Gate Bridge',
+    'Landmark',
+    ST_GeomFromText('POINT(-122.4783 37.8199)', 4326),
+    'San Francisco',
+    '장대한 구조와 해안 풍경으로 유명한 랜드마크. 일출과 일몰 시간의 뷰가 특히 인상적이며 관광객에게 인기 많은 포토 스팟입니다.',
+    ARRAY[
+        'https://example.com/golden1.jpg',
+        'https://example.com/golden2.jpg',
+        'https://example.com/golden3.jpg'
+    ],
+    ARRAY['경치 좋음', '사진 명소', '산책로 인접'],
+    408
+);
+```
+
+---
+
+## 🔗 관련 테이블 연계
+
+- `poi_user_content`: 사용자 개별 콘텐츠 (사진, 후기, 음성 등)
+- `poi_comment` (선택): 대댓글/좋아요 등 고도화 기능 필요 시 별도 도입
+
+---
+
+본 스키마는 **추천 시스템, 여행기 생성, 태그 기반 필터링** 등 다양한 기능과의 연계에 유연하게 대응할 수 있도록 설계되었습니다.
+
+---
+
+## ✅ 5. 하루 방문 장소 (`itinerary_poi`)
+여행 일정을 구성할 때, 특정 일자(itinerary_day)에 방문한 POI 목록을 저장하는 테이블입니다.  
+사용자가 언제, 어떤 장소를 방문했는지를 정렬 가능한 순서로 기록합니다.
+
+---
+
+## ✅ 테이블 정의
+
+```sql
+CREATE TABLE itinerary_poi (
+    id SERIAL PRIMARY KEY,
+    itinerary_day_id INTEGER REFERENCES itinerary_day(id) ON DELETE CASCADE,  -- 어느 날의 일정인지
+    poi_id INTEGER REFERENCES poi(id) ON DELETE CASCADE,                      -- 방문한 POI
+    visit_order INTEGER,                                                     -- 하루 중 몇 번째로 방문했는지
+    user_memo TEXT,                                                          -- 간단한 메모 또는 메모리 노트
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
 ---
 
-## ✅ 5. 하루 방문 장소 (`itinerary_poi`)
-```sql
-CREATE TABLE itinerary_poi (
-    id SERIAL PRIMARY KEY,
-    itinerary_day_id INTEGER NOT NULL REFERENCES itinerary_day(id) ON DELETE CASCADE,
-    poi_id INTEGER NOT NULL REFERENCES poi(id) ON DELETE CASCADE,
-    visit_order INTEGER NOT NULL,
-    note TEXT
-);
+## 🧾 필드 설명
+
+| 필드명 | 설명 |
+|--------|------|
+| `itinerary_day_id` | 하루 일정과의 외래키 관계 (여행 일정 중 어느 날인지) |
+| `poi_id` | 방문한 장소 POI ID |
+| `visit_order` | 방문 순서 (1, 2, 3...) |
+| `user_memo` | 사용자가 직접 남긴 간단한 메모 (선택 사항) |
+| `created_at` | 기록된 시각 |
+
+---
+
+## 🔗 관계 구조
+
+```
+itinerary ─── 1:N ─── itinerary_day ─── 1:N ─── itinerary_poi ─── N:1 ─── poi
 ```
 
 ---
 
+## 📌 예시 레코드
+
+| itinerary_day_id | poi_id | visit_order | user_memo |
+|------------------|--------|-------------|------------|
+| 301              | 1      | 1           | 일출 보기 딱 좋아요! |
+| 301              | 7      | 2           | 주변 카페에서 쉬었음 |
+| 301              | 10     | 3           | 석양 명소로 추천합니다 |
+
+---
+
+## 📍 UI/UX 연계 포인트
+
+| 요소 | 설명 |
+|------|------|
+| 하루 여행 경로 지도 표시 | `visit_order`를 기반으로 경로 연결 |
+| 일정 요약 | `user_memo`로 당일 장소별 메모 제공 |
+| 장소 카드 리스트 | `poi`와 join하여 상세 장소 정보 포함 가능 |
+
+---
+
+## 💡 활용 시나리오
+
+- 하루 일정 페이지에서 "Day 1: 총 3개 장소 방문" 요약 제공
+- 지도 위에 `visit_order`를 따라 경로 시각화
+- 일정 자동 생성 시 `visit_order`에 따라 POI 정렬
+
+---
+
 ## ✅ 6. 사용자 콘텐츠 (`poi_user_content`)
+
+> 사용자가 여행 중 특정 장소(POI)에서 남긴 콘텐츠(사진, 댓글, 음성 등)를 저장합니다.
+
 ```sql
 CREATE TABLE poi_user_content (
     id SERIAL PRIMARY KEY,
-    user_id UUID NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
-    poi_id INTEGER NOT NULL REFERENCES poi(id) ON DELETE CASCADE,
-    itinerary_id INTEGER REFERENCES itinerary(id) ON DELETE SET NULL,
-    itinerary_day_id INTEGER REFERENCES itinerary_day(id) ON DELETE SET NULL,
-    photo_path TEXT,
-    voice_note_path TEXT,
-    comment TEXT,
-    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    season TEXT,
-    emotion_tag TEXT[],
-    gps_lat DOUBLE PRECISION,
-    gps_lng DOUBLE PRECISION
+    poi_id INTEGER REFERENCES poi(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id),
+    photo_urls TEXT[],                  -- 사진 배열
+    comment TEXT,                       -- 텍스트 후기
+    voice_path TEXT,                    -- 음성 메모 경로 (선택적)
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
+
+### 🧾 예시 레코드
+
+| 필드 | 예시 값 |
+|------|----------|
+| poi_id | 1 (Golden Gate Bridge) |
+| user_id | 42 |
+| photo_urls | ['https://img.com/user42/pic1.jpg', 'https://img.com/user42/pic2.jpg'] |
+| comment | 아침 햇살과 안개가 어우러져 정말 멋졌어요! |
+| voice_path | /voice/user42/golden_gate.m4a |
+| created_at | 2025-07-10 08:12:55 |
+
+---
+
+## 🔗 활용
+
+- 사진, 후기, 음성 등 **생생한 사용자 경험 저장**
+- `poi` 테이블의 `summary`, `representative_image_urls`, `tag_keywords` 생성의 원천
+- 댓글/후기 기능도 이 테이블로 충분히 구현 가능
+
+---
+
+## ✅ 6-2. (선택) 댓글 테이블: `poi_comment`
+
+> 대댓글, 좋아요 수 등 **정교한 커뮤니티 기능**이 필요할 경우 별도 운영
+
+```sql
+CREATE TABLE poi_comment (
+    id SERIAL PRIMARY KEY,
+    poi_id INTEGER REFERENCES poi(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id),
+    content TEXT NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    like_count INTEGER DEFAULT 0,
+    parent_comment_id INTEGER REFERENCES poi_comment(id) ON DELETE CASCADE  -- 대댓글
+);
+```
+
+### 🔍 사용 시기
+
+- 좋아요 기능이 필요한 경우
+- 대댓글 구조가 필요한 경우
+- 댓글 정렬/검색이 자주 발생하는 경우
+
+---
+
+## 📌 비교 정리
+
+| 항목 | poi_user_content | poi_comment |
+|------|------------------|-------------|
+| 주요 역할 | 후기 + 사진/음성 포함한 콘텐츠 저장 | 댓글 중심 기능 분리 |
+| 대댓글 지원 | ❌ 없음 | ✅ 있음 |
+| 사진 포함 여부 | ✅ 있음 | ❌ 없음 (텍스트만) |
+| 사용 권장 | 기본 후기 중심 앱 | 커뮤니티 기능 강조 앱 |
+
+---
 
 ---
 
