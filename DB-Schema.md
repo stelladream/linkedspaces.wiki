@@ -1,44 +1,153 @@
 # 📄 여행 POI 멀티모달 데이터베이스 스키마
 
 ## ✅ 1. 사용자 테이블 (`user`)
+**자체 로그인 + 소셜 로그인(OAuth) 모두 지원하도록 구성됨**
+
 ```sql
 CREATE TABLE "user" (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    email TEXT UNIQUE NOT NULL,
-    nickname TEXT,
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),      -- 고유 사용자 ID
+    email TEXT UNIQUE NOT NULL,                         -- 이메일 (로그인/식별)
+    password_hash TEXT,                                 -- 비밀번호 해시 (자체 로그인 시 사용)
+    provider TEXT,                                      -- OAuth 공급자 (예: 'google', 'kakao')
+    provider_user_id TEXT,                              -- 공급자 내부 사용자 ID
+    nickname TEXT,                                      -- 닉네임
     gender TEXT CHECK (gender IN ('male', 'female', 'other')),
-    birth_date DATE,
-    country TEXT,
+    birth_year INTEGER CHECK (birth_year BETWEEN 1900 AND EXTRACT(YEAR FROM CURRENT_DATE)::INTEGER),
+    country TEXT,                                       -- ISO 국가 코드 (예: 'KR', 'US')
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+---
+
+## 🔐 설명
+
+- `password_hash`: 자체 로그인 사용자만 사용, bcrypt 등으로 해시 저장
+- `provider`, `provider_user_id`: 소셜 로그인 사용자만 사용
+- `birth_year`: 연도 단위 생년 정보만 저장 (연속형 분석에 적합)
+- `CHECK` 제약조건으로 비정상 생년 입력 방지
+
+---
+
+## 🔄 유효한 사용자 생성 예시
+
+**자체 로그인 사용자:**
+```sql
+INSERT INTO "user" (email, password_hash, nickname, birth_year, country)
+VALUES ('alice@email.com', '$2b$10$abc123...', 'alice', 1997, 'KR');
 ```
+
+**소셜 로그인 사용자:**
+```sql
+INSERT INTO "user" (email, provider, provider_user_id, nickname, country)
+VALUES ('bob@gmail.com', 'google', 'google-oauth-id-123', 'bob', 'US');
+```
+
+---
 
 ---
 
 ## ✅ 2. 여행 일정 (`itinerary`)
+**사용자의 여행 일정을 저장하며, 방문 지역(region) 항목이 포함되어 있음**
+
 ```sql
 CREATE TABLE itinerary (
-    id SERIAL PRIMARY KEY,
-    user_id UUID NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
-    title TEXT NOT NULL,
-    start_date DATE NOT NULL,
-    end_date DATE NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    id SERIAL PRIMARY KEY,                           
+    user_id UUID NOT NULL REFERENCES "user"(id) ON DELETE CASCADE, 
+    title TEXT NOT NULL,                             -- 일정 제목 (예: "2024 일본 여행")
+    region TEXT,                                     -- 방문 지역 (예: "간사이", "제주도", "파리")
+    start_date DATE NOT NULL,                        -- 시작일
+    end_date DATE NOT NULL,                          -- 종료일
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP   -- 등록 시각
 );
 ```
 
 ---
 
+## 📌 컬럼 설명
+
+| 컬럼명     | 설명 |
+|------------|------|
+| `user_id`  | 해당 일정을 등록한 사용자 (user 테이블 FK) |
+| `title`    | 여행의 제목 |
+| `region`   | 대표 여행 지역 (예: 제주도, 파리, 간사이 등) |
+| `start_date`, `end_date` | 여행 기간 |
+| `created_at` | 등록 시각 (자동 생성) |
+
+---
+
+## 🔄 예시
+
+```sql
+INSERT INTO itinerary (user_id, title, region, start_date, end_date)
+VALUES (
+    'user-uuid-1234',
+    '2024 일본 벚꽃 여행',
+    '간사이',
+    '2024-03-28',
+    '2024-04-04'
+);
+```
+
+---
+
+이 테이블은 사용자 여행 기록을 관리하며, 검색/추천/통계용 지역 필터링에 활용됩니다.
+
+---
+
 ## ✅ 3. 하루 단위 일정 (`itinerary_day`)
+
+**각 여행 일정(`itinerary`)에 속한 하루 단위의 계획을 저장합니다.**
+
 ```sql
 CREATE TABLE itinerary_day (
     id SERIAL PRIMARY KEY,
-    itinerary_id INTEGER NOT NULL REFERENCES itinerary(id) ON DELETE CASCADE,
-    travel_date DATE NOT NULL,
-    day_sequence INTEGER NOT NULL,
+    itinerary_id INTEGER NOT NULL REFERENCES itinerary(id) ON DELETE CASCADE, -- 외래 키
+    travel_date DATE NOT NULL,                       -- 해당 날짜 (예: 2024-03-02)
+    day_sequence INTEGER NOT NULL,                   -- 일정 내에서의 순서 (예: Day 1 → 1)
     UNIQUE (itinerary_id, day_sequence)
 );
 ```
+
+---
+
+## 🔗 관계 설명
+
+- `itinerary_id`는 **외래키(Foreign Key)** 로, `itinerary` 테이블의 `id`를 참조합니다.
+- 일정이 삭제되면 해당 일정의 모든 하루 계획도 함께 삭제됩니다 (`ON DELETE CASCADE`).
+
+---
+
+## 📌 컬럼 설명
+
+| 컬럼명        | 설명 |
+|---------------|------|
+| `id`          | 하루 일정 고유 ID |
+| `itinerary_id`| 어떤 전체 일정에 속하는지 지정하는 외래키 |
+| `travel_date` | 여행 날짜 (실제 날짜) |
+| `day_sequence`| 여행 일정 내에서의 순서 (Day 1 = 1, Day 2 = 2 등) |
+
+---
+
+## 🔄 예시
+
+```sql
+INSERT INTO itinerary_day (itinerary_id, travel_date, day_sequence)
+VALUES
+    (1, '2024-03-28', 1),
+    (1, '2024-03-29', 2),
+    (1, '2024-03-30', 3);
+```
+
+---
+
+## 🧭 예시 관계 흐름
+
+```
+itinerary (여행 일정)
+    └── itinerary_day (Day 1, Day 2, ...)
+```
+
+이 테이블은 여행 일정을 하루 단위로 나누어 **여행 루트, POI 방문 순서 구성의 기반**이 됩니다.
 
 ---
 
