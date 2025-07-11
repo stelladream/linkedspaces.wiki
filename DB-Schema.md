@@ -319,7 +319,7 @@ itinerary ─── 1:N ─── itinerary_day ─── 1:N ─── itinerar
 CREATE TABLE poi_user_content (
     id SERIAL PRIMARY KEY,
     poi_id INTEGER REFERENCES poi(id) ON DELETE CASCADE,
-    user_id INTEGER REFERENCES users(id),
+    user_id INTEGER REFERENCES user(id),
     photo_urls TEXT[],                  -- 사진 배열
     comment TEXT,                       -- 텍스트 후기
     voice_path TEXT,                    -- 음성 메모 경로 (선택적)
