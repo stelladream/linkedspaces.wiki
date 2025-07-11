@@ -386,87 +386,141 @@ CREATE TABLE poi_comment (
 ---
 
 ## ✅ 7. POI 벡터 임베딩 (`poi_embedding`)
+> POI에 대한 텍스트/이미지/음성 기반 벡터를 저장하고, 유사도 검색에 활용됩니다.
+
 ```sql
 CREATE TABLE poi_embedding (
-    poi_id INTEGER PRIMARY KEY REFERENCES poi(id) ON DELETE CASCADE,
-    image_vector VECTOR(512),
-    text_vector VECTOR(512),
-    combined_vector VECTOR(512),
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    id SERIAL PRIMARY KEY,
+    poi_id INTEGER REFERENCES poi(id) ON DELETE CASCADE,
+    embedding_type TEXT CHECK (embedding_type IN ('text', 'image', 'audio')),  -- 임베딩 종류
+    vector FLOAT8[],                -- 벡터 임베딩 (예: 384차원 또는 768차원)
+    model TEXT,                     -- 사용된 모델 이름 (예: all-MiniLM, CLIP)
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
+
+### 🧾 예시
+
+| poi_id | embedding_type | vector[1:3] | model |
+|--------|----------------|-------------|-------|
+| 1 | text | [0.012, -0.037, 0.221, ...] | all-MiniLM |
+| 1 | image | [0.143, 0.088, -0.132, ...] | CLIP ViT-B/32 |
+
+---
+
+## 🧠 활용 예시
+
+- 사용자의 텍스트 질문을 임베딩하여 `poi_embedding.vector`와 유사도 검색
+- `FAISS`, `pgvector` 등을 통해 **POI 추천/검색/분류** 가능
+- `embedding_type` 필드를 통해 멀티모달 간 구분
+
+---
 
 ---
 
 ## ✅ 8. POI 태그 정보 (`poi_tag`)
+> 사용자가 이해하기 쉬운 태그 또는 자동 추출 키워드를 저장합니다.
+
 ```sql
 CREATE TABLE poi_tag (
+    id SERIAL PRIMARY KEY,
     poi_id INTEGER REFERENCES poi(id) ON DELETE CASCADE,
-    tag TEXT,
-    PRIMARY KEY (poi_id, tag)
+    tag TEXT NOT NULL,               -- 태그 키워드
+    tag_type TEXT,                   -- 예: 감성, 테마, 기능, 장소유형 등
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
----
+### 🧾 예시
 
-## 🧭 테이블 간 관계 요약 (ERD 개념)
-
-```
-"user"
-  └── "itinerary"
-        └── "itinerary_day"
-              └── "itinerary_poi"
-                    └── "poi"
-                          ├── "poi_tag"
-                          ├── "poi_embedding"
-                          └── "poi_user_content" ← "user"
-```
+| poi_id | tag | tag_type |
+|--------|-----|----------|
+| 1 | 경치 좋음 | 감성 |
+| 1 | 산책하기 좋음 | 기능 |
+| 1 | 사진 명소 | 테마 |
 
 ---
 
-## 🔧 확장 고려 사항
+## 🔗 POI와의 관계 요약
 
-- `user_embedding`: 사용자별 벡터 기반 취향 임베딩 저장
-- `poi_user_content_embedding`: 사용자 콘텐츠 단위 임베딩 저장 (선택)
+```
+[ poi ] 1 ─── N [ poi_embedding ]
+       └───── N [ poi_tag ]
+```
 
-# 📘 테이블 간 관계 및 연관성 정리
+---
 
-## ✅ 테이블 관계 요약
+## 📌 시나리오 활용
 
-| 테이블            | 관계 대상 테이블           | 관계 설명                | 관계 유형 |
-|------------------|----------------------------|---------------------------|-----------|
-| `user`           | `itinerary`                | 사용자 1명 → 일정 여러 개 | 1:N       |
-| `itinerary`      | `itinerary_day`            | 일정 1개 → 여러 하루 일정 | 1:N       |
-| `itinerary_day`  | `itinerary_poi`            | 하루 일정 1개 → 여러 POI 방문 | 1:N   |
-| `poi`            | `itinerary_poi`            | POI 1개 → 여러 방문기록    | 1:N       |
-| `poi`            | `poi_user_content`         | POI 1개 → 사용자 콘텐츠 여러 개 | 1:N |
-| `user`           | `poi_user_content`         | 사용자 1명 → 여러 콘텐츠   | 1:N       |
-| `poi`            | `poi_embedding`            | POI 1개 ↔ 임베딩 1개       | 1:1       |
-| `poi`            | `poi_tag`                  | POI 1개 → 여러 태그        | 1:N       |
-| `poi_user_content` | `itinerary` / `itinerary_day` | 콘텐츠가 일정과 연동될 경우 연결 | (Optional) |
+| 기능 | 사용 필드 |
+|------|------------|
+| 유사 POI 검색 | `poi_embedding.vector` + FAISS |
+| 사용자 질문 → 장소 추천 | 텍스트 → 벡터화 → 유사도 검색 |
+| 키워드 필터링 | `poi_tag.tag`, `poi_tag.tag_type` |
+| 감성 기반 탐색 | 감성 태그(`tag_type = 감성`) 우선 노출 |
+| 태그 기반 요약 or 클러스터링 | 주요 POI 군집화에 활용 가능 |
 
+---
+
+## 💡 설계 팁
+
+- `poi_embedding.vector`는 `pgvector`, `FAISS`, `Pinecone` 등과 연계 가능
+- `poi_tag`는 GPT 또는 TextRank로 자동 생성 후 human QA 가능
+- 사용자 행동 기반으로 `tag` 가중치 업데이트 가능 (ex: 클릭수, 체류시간)
+
+---
+
+## ✅ 테이블 관계 요약 
+
+| 테이블               | 관계 대상 테이블             | 관계 설명                          | 관계 유형  |
+|---------------------|------------------------------|-------------------------------------|------------|
+| `user`              | `itinerary`                  | 사용자 1명 → 일정 여러 개           | 1:N        |
+| `itinerary`         | `itinerary_day`              | 일정 1개 → 여러 하루 일정           | 1:N        |
+| `itinerary_day`     | `itinerary_poi`              | 하루 일정 1개 → 여러 POI 방문       | 1:N        |
+| `poi`               | `itinerary_poi`              | POI 1개 → 여러 방문기록             | 1:N        |
+| `poi`               | `poi_user_content`           | POI 1개 → 사용자 콘텐츠 여러 개     | 1:N        |
+| `user`              | `poi_user_content`           | 사용자 1명 → 여러 콘텐츠            | 1:N        |
+| `poi`               | `poi_embedding`              | POI 1개 ↔ 임베딩 여러 개 (타입별)   | 1:N        |
+| `poi`               | `poi_tag`                    | POI 1개 → 여러 태그                 | 1:N        |
+| `poi`               | `poi_comment`                | POI 1개 → 여러 댓글 (선택적 기능)   | 1:N (Optional) |
+| `user`              | `poi_comment`                | 사용자 1명 → 여러 댓글              | 1:N        |
+| `poi_comment`       | `poi_comment` (자기 자신)    | 댓글 1개 → 대댓글 여러 개           | 1:N (Optional) |
+| `poi_user_content`  | `itinerary` / `itinerary_day`| 콘텐츠가 일정과 연동될 경우 연결    | Optional   |
 ---
 
 ## 🧭 ERD 구조 (ASCII 다이어그램)
 
 ```
-"user"
-  ├──< "itinerary"
-  │       ├──< "itinerary_day"
-  │       │       ├──< "itinerary_poi"
-  │       │       │       └──> "poi"
-  │       └──< "poi_user_content"
-  │
-  └──< "poi_user_content" ─────┐
-                               └──> "poi"
-                                     ├── "poi_embedding"
-                                     └── "poi_tag"
-```
+[ user ] <---(1:N)--- [ itinerary ] <---(1:N)--- [ itinerary_day ] <---(1:N)--- [ itinerary_poi ] ---(N:1)---> [ poi ]
+                                         |
+                                         |                                       
+                                         `---> (N:1) [ user ]
 
----
+[ poi ] <---(1:N)--- [ poi_user_content ] ---(N:1)---> [ user ]
+   |             |
+   |             `---> [ poi_comment ] ---(N:1)---> [ user ]  (Optional, 대댓글/좋아요 등)
+   |
+   |---> [ poi_embedding ]  (text/image/audio vector, 모델 정보 포함)
+   |
+   `---> [ poi_tag ]  (감성/기능/테마 태그)
 
-## 🔍 관계 요약 키워드
+=== 관계 설명 ===
 
-- `1:N`: 한 개의 상위 테이블 항목이 여러 하위 테이블 항목을 가짐
-- `1:1`: 한 개의 항목과 하나의 대응 데이터가 있음
-- Optional FK: `poi_user_content`는 일정과 연결될 수도, 안 될 수도 있음
+user
+  └─ 1:N ─ itinerary
+        └─ 1:N ─ itinerary_day
+              └─ 1:N ─ itinerary_poi
+                    └─ N:1 ─ poi
+
+poi
+  └─ 1:N ─ poi_user_content
+            └─ N:1 ─ user
+  └─ 1:N ─ poi_embedding
+  └─ 1:N ─ poi_tag
+  └─ 1:N ─ poi_comment (선택)
+
+📌 핵심 관계 요약
+- user 는 여러 여행 일정(itinerary)을 가질 수 있음
+- itinerary는 하루 단위 일정(itinerary_day)과 연결됨
+- itinerary_day는 여러 방문 장소(itinerary_poi)와 연결됨
+- 각 방문 장소는 poi에 연결되고, poi는 사용자 콘텐츠와 임베딩/태그로 확장됨
