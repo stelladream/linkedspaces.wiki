@@ -6,6 +6,9 @@
 
 ## 📚 문서 개요
 
+## 🚧 [Task Workflow](https://github.com/stelladream/linkedspaces/wiki/Task-Workflow)
+- OSM 기반 POI DB 구축 → 이미지/텍스트 벡터화 → 초기 데이터 수집 → 쿼리 테스트 및 평가 → 개선 반복
+- 구축 순서와 필요 도구, 후속 과제 등을 단계별로 명시
 
 ### 📌 [DB Schema](https://github.com/stelladream/linkedspaces/wiki/DB-Schema)
 - POI, 사용자, 일정, 후기 등 모든 핵심 데이터를 구조화한 PostgreSQL 스키마 제공
