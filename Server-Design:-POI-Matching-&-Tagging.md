@@ -1,222 +1,140 @@
-# 📸 AI 기반 여행 앨범 생성 서비스 기획서
-> POI 매칭 및 POI에 대한 정보를 DB에 저장
+
+# 📡 Server Design: POI Matching & OSM Tagging
+
+> This document outlines the backend logic for matching Points of Interest (POIs) from user-generated travel data and tagging them with OSM metadata for intelligent search and recommendations.
 
 ---
 
-## 1. 🎯 서비스 개요
+## 1. 🎯 Overview
 
-본 서비스는 사용자가 스마트폰으로 촬영한 여행 사진 및 음성 메모를 기반으로  
-서버는 **1) POI 후보를 추천하며, 사용자는 이를 통해 ‘최종 POI’를 선택 합니다.   
-마지막으로 서버는 **2) 최종 POI의 태깅 정보를 DB에 저장합니다.
+The server is responsible for two main functionalities:
 
-이를 기반으로 향후 POI 검색 및 추천 기능을 제공합니다.
+1. **POI Matching:** Recommending candidate POIs based on user-provided metadata (location, image tags, optional voice memo).
+2. **OSM Tagging & Storage:** Generating appropriate OSM tags for the selected POI using GPT API and storing enriched metadata in the POI database.
 
-- ✅ **사진 자체는 서버로 전송하지 않으며**, 추출된 메타데이터만 전송됩니다.  
-  사용자가 여행 앨범을 공개(Publish)할 경우에만 사진이 저장됩니다.
-- ✅ 서버는 **OSM 기반으로 자체 구축된 POI DB**를 활용해 장소 매칭(추천)을 수행합니다.
-- ✅ **LLM(OpenAI GPT API)**는 서버에서 호출되어 POI에 적절한 OSM 태그를 자동 생성하여 DB에 저장합니다.  
-  추후 OSM 태그는 POI 검색 및 추천에 활용됩니다.
-
-서버는 사용자 메타데이터를 기반으로 POI 후보를 추천하며, 사용자는 이를 통해 ‘대표 POI’를 확정하고 이후 OSM 태깅 대상이 됩니다.”
----
-
-## 2. 🔄 전체 흐름 요약 (5단계)
-
-1. **[스마트폰] 사용자 입력 처리**
-   - 사용자는 사진을 촬영하고(선택적으로 음성 메모를 남김)
-   - 디바이스에서 각 사진의 GPS, 의미 태그(CLIP), 음성 텍스트(Whisper)를 추출
-   - → `[중심 GPS + 의미 태그 + (optional) 음성 텍스트]` 만 서버로 전송
-
-2. **[서버] POI 후보군 추천**
-   - 전달받은 GPS를 기준으로 PostGIS 공간 쿼리로 반경 500m 이내 POI 후보 추출
-   - 사용자 입력 임베딩 ↔ 후보 POI 설명 임베딩 간 Cosine Similarity 계산
-   - 유사도 + 거리 기반 Top-N POI 추천
-
-3. **[사용자] POI 선택**
-   - 사용자에게 추천된 후보 POI 리스트 제공
-   - 자동 선택 수락 또는 수동 선택 가능
-
-4. **[서버] GPT API 호출 → OSM 태그 생성**
-   - 선택된 POI 정보와 사용자 입력(의미 태그, 텍스트 등)을 GPT에 입력
-   - GPT로부터 OSM key-value 태그 자동 생성
-
-5. **[서버] POI DB 저장**
-   - POI 이름, 위치, 태그, 설명, 사용자 입력을 포함한 메타데이터를 저장
+✅ **Note:** The system does **not** transfer actual photos to the server. Only metadata (GPS, tags, etc.) is transmitted.  
+✅ GPT API is called from the server only **after** the user confirms the POI.  
+✅ POI matching and recommendation are based on a **custom OSM-based POI DB** (PostgreSQL + PostGIS).
 
 ---
 
-## 3. 🛠 시스템 구성 및 흐름도
+## 2. 🔁 End-to-End Flow (5 Steps)
+
+1. **User Device → Metadata Extraction**
+   - Extract GPS, image tags (via CLIP), and optionally voice memo (via Whisper).
+   - Send `[center GPS + image tags + (optional) voice text]` to the server.
+
+2. **Server → Candidate POI Search**
+   - PostGIS query retrieves POIs within 500m of the provided location.
+   - Textual metadata (tags + voice) is embedded and compared via cosine similarity.
+   - Top-N POIs are returned based on score = similarity × 0.7 + proximity × 0.3
+
+3. **User → POI Selection**
+   - User selects the most appropriate POI from recommended list.
+
+4. **Server → GPT API for Tagging**
+   - Send the confirmed POI info (name, GPS, user tags, voice, photo description) to GPT.
+   - GPT returns OSM-compliant key-value tags.
+
+5. **Server → POI DB Update**
+   - Save all metadata: POI name, location, tags, image references, description, user input, etc.
+
+---
+
+## 3. 📦 System Diagram
 
 ```
-┌────────────────────────────────────────────┐
-│        📱 사용자 스마트폰 (On-device)        │
-├────────────────────────────────────────────┤
-│ - 사진 촬영 및 GPS 저장                     │
-│ - CLIP → 이미지 의미 태그 추출               │
-│ - Whisper → 음성 텍스트 변환 (선택적)        │
-│                                            │
-│ 👉 [GPS + 의미 태그 + 음성 텍스트]          │
-│     서버로 메타데이터만 전송                 │
-└────────────────────────────────────────────┘
-                         │
-                         ▼
-┌────────────────────────────────────────────┐
-│          ☁️ 서버: POI 후보 추천 단계         │
-├────────────────────────────────────────────┤
-│ - PostGIS로 반경 500m 내 POI 후보 검색       │
-│ - 의미 태그 ↔ 후보 설명 임베딩 비교          │
-│ - 유사도 + 거리 기반 Top-N 추천              │
-└────────────────────────────────────────────┘
-                         │
-                         ▼
-┌────────────────────────────────────────────┐
-│             🙋 사용자: POI 선택            │
-├────────────────────────────────────────────┤
-│ - 추천된 POI 목록 중 하나를 선택             │
-│   (자동 선택 or 수동 선택)                   │
-└────────────────────────────────────────────┘
-                         │
-                         ▼
-┌────────────────────────────────────────────┐
-│     ☁️ 서버: GPT API 태그 생성 및 DB 저장   │
-├────────────────────────────────────────────┤
-│ - 선택된 POI + 사용자 입력 → GPT API 호출    │
-│ - OSM 태그 자동 생성                        │
-│ - POI 메타데이터 및 태그 DB에 저장           │
-└────────────────────────────────────────────┘
-
+[User Device]
+   |
+   |-- Metadata (GPS, Tags, Voice) -->
+   |
+[Server]
+   ├─▶ POI Search (PostGIS)
+   ├─▶ Similarity Ranking (SBERT)
+   └─▶ Return Top-N Candidates
+         ↓
+      [User Selection]
+         ↓
+[Server]
+   ├─▶ GPT API (OSM Tagging)
+   └─▶ DB Save (POI + Tags)
 ```
 
 ---
 
-## 4. 🔍 POI 후보 추천 처리
+## 4. 🧠 Candidate POI Search (SQL + Embedding)
 
-- 내부 DB: OSM 기반 POI DB (PostgreSQL + PostGIS)
-
-**Step 1: 후보 POI 검색**
 ```sql
+-- Step 1: Spatial query for POIs within 500 meters
 SELECT *, ST_Distance(geom::geography, ST_MakePoint(:lng, :lat)::geography) AS dist
 FROM poi
 WHERE ST_DWithin(geom::geography, ST_MakePoint(:lng, :lat)::geography, 500);
 ```
 
-**Step 2: 의미 태그 + 음성 텍스트 임베딩 (Sentence-BERT)**  
-의미 태그들과 음성 텍스트를 하나의 문장(text block)으로 통합한 후 Sentence-BERT로 임베딩합니다.
-
-**Step 3: 후보 POI 설명 임베딩과의 유사도 계산 → Top-N 추천**
-Step 2에서 생성한 임베딩과 후보 POI 임베딩과 Cosine Similarity를 계산한 후,   
-후보를 결정하여 사용자에게 전송합니다.
+- **Step 2:** Combine user’s image tags + voice text into a single text blob.
+- **Step 3:** Embed using Sentence-BERT, compare with POI description embeddings using cosine similarity.
 
 ---
 
-## 5. 🧠 GPT API 기반 태그 생성 및 저장
+## 5. 🏷 GPT-based OSM Tagging
 
-- 호출 위치: 서버
-- 모델: `gpt-3.5-turbo-1106` 또는 `gpt-4`
-- 입력:
-  - POI 이름 및 위치
-  - 의미 태그 리스트
-  - 음성 텍스트 (optional)
-  - 대표 사진 설명 (optional)
-- 출력: OSM 형식 태그 (`key=value`)
-- 저장 예시:
+- **Model:** `gpt-3.5-turbo-1106` (cost-effective) or `gpt-4`
+- **Input:**
+  - POI name + GPS
+  - User’s image tag list
+  - Voice memo (optional)
+  - Representative photo description (optional)
+- **Output:**
+  - OSM-style tags (e.g., `tourism=viewpoint`, `natural=cliff`)
+- **Example:**
 ```json
 {
   "poi_id": "poi_12345",
-  "name": "동백섬 전망대",
+  "name": "Dongbaek Viewpoint",
   "location": [35.156, 129.152],
   "photo_ids": ["img_301", "img_302"],
   "tags": {
     "tourism": "viewpoint",
     "natural": "cliff"
   },
-  "description": "해안 절벽 위에 위치한 전망대에서 바라본 동해",
+  "description": "A scenic cliffside viewpoint overlooking the East Sea.",
   "user_inputs": {
-    "image_tags": ["전망대", "바다", "노을", "절벽"],
-    "audio_text": "바다가 시원하고 저녁 노을이 멋졌어요"
+    "image_tags": ["viewpoint", "ocean", "sunset", "cliff"],
+    "audio_text": "The sea breeze was refreshing and the sunset was beautiful."
   }
 }
 ```
 
 ---
 
-## 6. 🔐 기술 구성
+## 6. 🧰 Tech Stack
 
-| 기능 영역        | 사용 기술 |
-|------------------|-----------|
-| 이미지 분석       | CLIP (on-device) |
-| 음성 인식         | Whisper (on-device) |
-| 의미 임베딩       | Sentence-BERT + FAISS |
-| 태그 생성         | GPT-3.5 / GPT-4 API |
-| 위치 기반 검색    | PostgreSQL + PostGIS |
-| 데이터 저장 구조  | POI JSON + 사진 ID 참조 (사진 비저장) |
-
----
-
-## 7. 💡 기대 효과
-
-- 📱 스마트폰에서 메타데이터만 전송 → **개인정보 보호 강화**
-- 🗺 벡터 임베딩 비교를 통한 POI 자동 추천
-- 🤖 GPT 자동 태깅 → **OSM DB에 메타데이터 구조화 및 POI 검색/추천 활용**
+| Area              | Technology                      |
+|-------------------|----------------------------------|
+| Image Tagging     | CLIP (on-device)                |
+| Voice Recognition | Whisper (on-device)             |
+| Embedding         | Sentence-BERT + FAISS           |
+| GPT Tagging       | OpenAI GPT-3.5/4 (server-side)  |
+| POI Search        | PostgreSQL + PostGIS            |
+| DB Storage        | JSON-based POI objects          |
 
 ---
 
-## ✅ 요약 특징
+## 7. 💡 Why Use OSM Tags?
 
-- 📷 사용자 사진은 비전송, 태그/좌표만 활용
-- 📍 POI 매칭 + OSM 태그 자동 생성 + 구조화 저장
-- 🔍 GPT 기반 Q&A, 장소 회고, 맞춤 추천 가능
-
----
----
-# 🏷 OSM 태그의 필요성과 활용 방안
-
-## ✅ 왜 OSM 태그가 필요한가?
-
-AI 기반 여행 앨범 서비스에서 **POI(장소)에 대한 OSM 태그를 생성 및 저장하는 이유**는 아래와 같습니다:
-
-- **장소 의미 구조화**: 단순 텍스트 설명이 아닌, `key=value` 구조의 태그로 장소의 유형과 성격을 명확히 표현
-- **검색 및 필터링에 최적화**: 데이터베이스 쿼리에서 효율적으로 검색 가능
-- **GPT와 연계된 질의응답 처리 가능**
-- **사용자 선호도 기반 추천 가능**
-- **데이터 통계 분석 및 시각화 용이**
+- OSM tags allow **structured metadata** to describe locations.
+- Enables:
+  - 📌 **Search**: e.g., `tourism=viewpoint` in Seoul
+  - 🧭 **Filtering**: only places tagged as `natural=beach`, `leisure=trail`
+  - 🔍 **Q&A**: “Show me places with traditional architecture” → `building=traditional`
+  - 💬 **Recommendations**: based on user tag affinity (e.g., “You often visit `cafe` + `historic` places”)
 
 ---
 
-## 🔍 주요 활용 방안
+## ✅ Summary
 
-| 활용 영역 | 설명 |
-|-----------|------|
-| **1. 장소 검색 및 필터링** | 사용자가 입력한 자연어 질문을 GPT로 분석 → OSM 태그로 변환 → PostGIS 기반 쿼리 가능 |
-| **2. GPT 기반 Q&A 처리** | “전통 건축이 있는 장소 보여줘” → GPT가 `building=traditional` 태그를 추출해 쿼리 |
-| **3. 개인화 장소 추천** | 사용자가 자주 방문한 태그 유형 분석 → 비슷한 장소를 새로운 지역에서 추천 |
-| **4. 지도 UI 필터링** | 사용자가 원하는 장소 유형만 지도에 표시 (ex. `cafe`, `viewpoint`, `natural`) |
-| **5. 태그 기반 통계 분석** | 사용자 성향, 인기 장소 유형, 지역별 특성 등을 태그 기준으로 분석 |
+- 💾 No photo transfer, only metadata used
+- 📍 Smart POI recommendation based on spatial & semantic similarity
+- 🧠 GPT auto-tagging enriches DB with searchable, structured content
+- 🧭 Scalable foundation for map-based discovery and travel curation
 
----
-
-## 💡 활용 예시
-
-### 📌 [1] 질문 기반 장소 검색
-- 사용자 질의: `"서울에서 야경 찍은 장소 어디야?"`
-- GPT 처리 결과: `"야경"` → `tourism=viewpoint`
-- SQL 예시:
-```sql
-SELECT * FROM poi
-WHERE city = '서울' AND tags->>'tourism' = 'viewpoint';
-```
-
----
-
-### 📌 [2] 개인화 추천 예시
-- 사용자 태그 분석 결과: `building=traditional`, `amenity=cafe`를 자주 방문
-- GPT 기반 추천 문구:
-> “전통 건물과 분위기 좋은 카페가 함께 있는 통영 서피랑 마을을 추천드려요.”
-
----
-
-### 📌 [3] 지도 필터 기능 예시
-- 사용자가 자연 풍경 중심 장소만 보고 싶을 때:
-  - 필터 태그: `natural=cliff OR natural=beach OR tourism=viewpoint`
-  - 해당 태그 보유 POI만 지도에 표시
----
