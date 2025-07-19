@@ -1,6 +1,6 @@
-# 🗺️ OSM Top 100 Travel Tags with Google Places Mapping
+# 🗺️ OSM Top 100 Travel Tags with Google Places Mapping (Updated)
 
-This table maps OpenStreetMap (OSM) travel-related tags to corresponding Google Places categories and provides descriptions for each.
+This table maps OpenStreetMap (OSM) travel-related tags to corresponding Google Places categories and provides descriptions for each. This version includes updated mappings and refinements.
 
 | Key              | Value                           | Google_Places_Category            | Description                                      |
 |:-----------------|:--------------------------------|:----------------------------------|:-------------------------------------------------|
@@ -43,7 +43,7 @@ This table maps OpenStreetMap (OSM) travel-related tags to corresponding Google 
 | amenity          | restaurant (cuisine=vietnamese) | vietnamese_restaurant             | A restaurant offering vietnamese) cuisine.       |
 | amenity          | restaurant (cuisine=seafood)    | seafood_restaurant                | A restaurant offering seafood) cuisine.          |
 | amenity          | fast_food                       | fast_food_restaurant              | A public amenity for fast food.                  |
-| amenity          | fast_food (cuisine=burger)      | hamburger_restaurant              | A restaurant offering burger) cuisine.           |
+| amenity          | fast_food (cuisine=burger)      | burger_restaurant                 | A restaurant offering burger) cuisine.           |
 | amenity          | cafe                            | cafe                              | A public amenity for cafe.                       |
 | amenity          | ice_cream                       | ice_cream_shop                    | A public amenity for ice cream.                  |
 | amenity          | bar                             | bar                               | A public amenity for bar.                        |
@@ -66,12 +66,12 @@ This table maps OpenStreetMap (OSM) travel-related tags to corresponding Google 
 | leisure          | sports_centre                   | sports_complex                    | A leisure facility or park: sports centre.       |
 | leisure          | nature_reserve                  | national_park                     | A leisure facility or park: nature reserve.      |
 | natural          | beach                           | beach                             | A natural feature such as beach.                 |
-| natural          | waterfall                       | natural_feature                   | A natural feature such as waterfall.             |
-| natural          | peak                            | natural_feature                   | A natural feature such as peak.                  |
-| natural          | volcano                         | natural_feature                   | A natural feature such as volcano.               |
+| natural          | waterfall                       | waterfall                         | A natural feature such as waterfall.             |
+| natural          | peak                            | mountain                          | A natural feature such as peak.                  |
+| natural          | volcano                         | volcano                           | A natural feature such as volcano.               |
 | route            | hiking                          | point_of_interest                 | A designated route for hiking.                   |
-| route            | bicycle                         | point_of_interest                 | A designated route for bicycle.                  |
-| route            | ski                             | point_of_interest                 | A designated route for ski.                      |
+| route            | bicycle                         | bicycle_path                      | A designated route for bicycle.                  |
+| route            | ski                             | ski_area                          | A designated route for ski.                      |
 | amenity          | library                         | library                           | A public amenity for library.                    |
 | amenity          | theatre                         | theater                           | A public amenity for theatre.                    |
 | amenity          | cinema                          | movie_theater                     | A public amenity for cinema.                     |
@@ -80,7 +80,7 @@ This table maps OpenStreetMap (OSM) travel-related tags to corresponding Google 
 | historic         | castle                          | historical_landmark               | A historic site or feature: castle.              |
 | historic         | ruins                           | historical_landmark               | A historic site or feature: ruins.               |
 | historic         | archaeological_site             | historical_landmark               | A historic site or feature: archaeological site. |
-| historic         | church                          | place_of_worship                  | A historic site or feature: church.              |
+| historic         | church                          | church                            | A historic site or feature: church.              |
 | historic         | heritage_site                   | historical_landmark               | A historic site or feature: heritage site.       |
 | aeroway          | aerodrome                       | airport                           | An aviation-related feature: aerodrome.          |
 | aeroway          | terminal                        | airport                           | An aviation-related feature: terminal.           |
