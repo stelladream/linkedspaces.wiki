@@ -66,9 +66,9 @@ The server is responsible for two main functionalities:
 
 This section describes how the server identifies candidate POIs (Points of Interest) for a given user-uploaded photo cluster and performs semantic matching using textual embeddings.
 
----
 
-##  📍 Step 1: Candidate POI Retrieval (PostGIS)
+
+###  📍 Step 1: Candidate POI Retrieval (PostGIS)
 
 The server first retrieves a list of POIs within a fixed radius of the cluster's GPS center.
 
@@ -84,7 +84,7 @@ WHERE ST_DWithin(geom::geography, ST_MakePoint(:lng, :lat)::geography, 500);
 
 ---
 
-##  🧠 Step 2: Semantic Similarity via Embedding
+###  🧠 Step 2: Semantic Similarity via Embedding
 
 The user’s input is embedded using Sentence-BERT (SBERT). This includes:
 
@@ -120,7 +120,7 @@ The cosine similarity between the user's embedding and each candidate POI's embe
 
 ---
 
-##  🧮 Step 3: Final Scoring & Top-N Selection
+###  🧮 Step 3: Final Scoring & Top-N Selection
 
 Each candidate POI is scored based on:
 
