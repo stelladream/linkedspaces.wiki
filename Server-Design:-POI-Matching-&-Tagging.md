@@ -64,15 +64,113 @@ The server is responsible for two main functionalities:
 
 ## 4. 🧠 Candidate POI Search (SQL + Embedding)
 
+This section describes how the server identifies candidate POIs (Points of Interest) for a given user-uploaded photo cluster and performs semantic matching using textual embeddings.
+
+---
+
+##  📍 Step 1: Candidate POI Retrieval (PostGIS)
+
+The server first retrieves a list of POIs within a fixed radius of the cluster's GPS center.
+
+**Query Example (500m radius):**
 ```sql
--- Step 1: Spatial query for POIs within 500 meters
 SELECT *, ST_Distance(geom::geography, ST_MakePoint(:lng, :lat)::geography) AS dist
 FROM poi
 WHERE ST_DWithin(geom::geography, ST_MakePoint(:lng, :lat)::geography, 500);
 ```
 
-- **Step 2:** Combine user’s image tags + voice text into a single text blob.
-- **Step 3:** Embed using Sentence-BERT, compare with POI description embeddings using cosine similarity.
+- `:lng, :lat`: The center coordinates of the photo cluster.
+- `geom`: PostGIS geometry field storing each POI's location.
+
+---
+
+##  🧠 Step 2: Semantic Similarity via Embedding
+
+The user’s input is embedded using Sentence-BERT (SBERT). This includes:
+
+| Input Element        | Description |
+|----------------------|-------------|
+| 🏷 Image Tags         | Extracted via CLIP from user photos (e.g., “sunset”, “palace”, “cafe”) |
+| 🎤 Voice Transcript (optional) | Transcribed by Whisper if available |
+| 🧩 Concatenation      | Tags and text are merged into a single string before embedding |
+
+**Example:**  
+`"palace, tradition, blue roof. The place felt grand and historic."`
+
+---
+
+### POI Text Embedding
+
+Each POI in the database stores precomputed metadata, such as:
+
+- `poi.name`: Name of the POI
+- `poi.description`: Natural language description
+- `poi.tags`: Stored OSM key-value tags (e.g., `tourism=viewpoint`)
+
+These fields are concatenated and embedded during database construction:
+
+**Example:**  
+`"Gyeongbokgung Palace. Historic site from the Joseon dynasty. tourism=attraction, building=palace"`
+
+---
+
+### Cosine Similarity Calculation
+
+The cosine similarity between the user's embedding and each candidate POI's embedding is computed.
+
+---
+
+##  🧮 Step 3: Final Scoring & Top-N Selection
+
+Each candidate POI is scored based on:
+
+```
+score = (cosine_similarity × 0.7) + (proximity_score × 0.3)
+```
+
+- **Cosine Similarity**: Between user input and POI metadata
+- **Proximity Score**: Inversely scaled by distance (e.g., closer = higher score)
+
+The top N POIs are returned for user selection.
+
+---
+
+## ✅ Output Example
+
+```json
+[
+  {
+    "poi_id": "poi_04592",
+    "name": "Gyeongbokgung Palace",
+    "distance_m": 180,
+    "similarity": 0.88,
+    "tags": {
+      "tourism": "attraction",
+      "building": "palace",
+      "historic": "yes"
+    }
+  },
+  {
+    "poi_id": "poi_04593",
+    "name": "Hanok Village Entrance",
+    "distance_m": 210,
+    "similarity": 0.82,
+    "tags": {
+      "building": "traditional",
+      "shop": "souvenir"
+    }
+  }
+]
+```
+
+---
+
+## 💡 Notes
+
+- POI embeddings are **precomputed** and stored in a FAISS index for efficient retrieval.
+- New POIs can be periodically re-embedded as the DB grows or descriptions are updated.
+- This method supports multilingual queries and natural descriptions.
+
 
 ---
 
